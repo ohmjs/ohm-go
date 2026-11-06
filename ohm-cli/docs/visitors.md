@@ -508,10 +508,8 @@ the generated `Part.AcceptRule` cannot be used because it forwards
 - A `TypeCheckMethod` panic means a `P`/`R` mismatch in your code, not a bad
   input; input problems surface as `error` values.
 
-A complete worked example of this style, building a typed AST from a small
-JSON-like grammar through ADL-generated types, is the `samples/goohm`
-module and `docs/grammar2ast.md` in the sheafdb repository; its visitor
-`ast/build.go` follows every rule in this section.
+[`examples/generic-methods/`](../../examples/generic-methods/) in this
+repository is a complete worked example of this style.
 
 ## 6. The two generics flavours
 
@@ -671,9 +669,7 @@ The trade-off is verbosity: `[P, R]` at each instantiation site, and a
 `go 1.27` (or later) directive in the consuming module's `go.mod`. The
 generated code is otherwise the same, and a visitor written for one
 flavour converts to the other mechanically: drop or add the type
-arguments on the node parameter types and on the `Accept*` calls. The
-sheafdb commit `4de9438` ("manually converted Tree to use generic methods")
-shows such a conversion for a single rule.
+arguments on the node parameter types and on the `Accept*` calls.
 [`examples/generic-methods/`](../../examples/generic-methods/) in this
 repository is the complete arithmetic example: the grammar, the generated
 `arith_visitor` package, the evaluator and printer in `arith.go` (including

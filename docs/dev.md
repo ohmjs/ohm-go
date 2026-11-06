@@ -104,7 +104,7 @@ git push
 Skip the `ohm-cli` half when only `ohm` changed, and the `ohm` half
 when only `ohm-cli` changed.
 
-A consumer that pins ohm-go through nix, such as sheafdb, vendors
+A consumer that pins ohm-go through nix vendors
 `ohm-cli` with `GOWORK=off`. It builds against the `ohm` version in
 `ohm-cli/go.mod`, not the checkout's `ohm/`. So a change to `ohm` that
 `ohm-cli` uses is not buildable there until the `ohm` tag is pushed and

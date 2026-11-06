@@ -36,6 +36,14 @@ type Grammar struct {
 	compilerVersion []string // version string from the custom section
 	resultStack     []*MatchResult
 	metadata        map[string]string
+	// exports holds each exported function once it is looked up, so a
+	// match makes no call engine of its own: wazero's ExportedFunction
+	// builds a new one, with its own stack, on every call (about 12 KB
+	// each, four per match with its CST). An api.Function is safe to
+	// call again from one goroutine, which is all a Grammar allows.
+	exports map[string]api.Function
+	// offset is the __offset global, looked up once.
+	offset api.MutableGlobal
 }
 
 // MatchingDockerImageTags, list of docker image tags which generate wasm parsers which work with this runtime version.
@@ -213,14 +221,37 @@ func parseLEB128Strings(data []byte) ([]string, error) {
  * allocations while keeping earlier results intact.
  */
 
+// export is the module's exported function name, looked up once and
+// kept; nil when the module exports none of that name, as
+// ExportedFunction answers.
+func (g *Grammar) export(name string) api.Function {
+	if f, ok := g.exports[name]; ok {
+		return f
+	}
+	if g.exports == nil {
+		g.exports = make(map[string]api.Function, 8)
+	}
+	f := g.module.ExportedFunction(name)
+	g.exports[name] = f
+	return f
+}
+
+// offsetGlobal is the __offset global, looked up once and kept.
+func (g *Grammar) offsetGlobal() api.MutableGlobal {
+	if g.offset == nil {
+		g.offset = g.module.ExportedGlobal("__offset").(api.MutableGlobal)
+	}
+	return g.offset
+}
+
 // readOffset reads the __offset global (bump-pointer allocator position).
 func (g *Grammar) readOffset() uint64 {
-	return g.module.ExportedGlobal("__offset").(api.MutableGlobal).Get()
+	return g.offsetGlobal().Get()
 }
 
 // writeOffset sets the __offset global (bump-pointer allocator position).
 func (g *Grammar) writeOffset(val uint64) {
-	g.module.ExportedGlobal("__offset").(api.MutableGlobal).Set(val)
+	g.offsetGlobal().Set(val)
 }
 
 // Match matches the input against the grammar, using the given start rule
@@ -244,7 +275,7 @@ func (g *Grammar) Match(input string, startRule ...string) (*MatchResult, error)
 	// Snapshot the heap bump pointer before the match.
 	heapWatermark := g.readOffset()
 	// Call match(inputLength, startRuleId)
-	matchFunc := g.module.ExportedFunction("match")
+	matchFunc := g.export("match")
 	if matchFunc == nil {
 		return nil, fmt.Errorf("match function not exported by module")
 	}
@@ -378,7 +409,7 @@ func (r *MatchResult) RightmostFailures() ([]Failure, error) {
 	g := r.grammar
 	exports := make(map[string]api.Function, 4)
 	for _, name := range []string{"recordFailures", "getRecordedFailuresLength", "recordedFailuresAt", "isFluffy"} {
-		exports[name] = g.module.ExportedFunction(name)
+		exports[name] = g.export(name)
 		if exports[name] == nil {
 			return nil, fmt.Errorf("%s function not exported by module", name)
 		}
@@ -471,7 +502,7 @@ func (r *MatchResult) Close() {
 
 func (r *MatchResult) cstContext() *cstContext {
 	g := r.grammar
-	spacesFunc := g.module.ExportedFunction("getSpacesLenAt")
+	spacesFunc := g.export("getSpacesLenAt")
 	var getSpacesLenAt func(pos int) int
 	if spacesFunc != nil {
 		getSpacesLenAt = func(pos int) int {
@@ -495,11 +526,11 @@ func (r *MatchResult) cstContext() *cstContext {
 func (r *MatchResult) GetCstRoot() (Node, error) {
 	g := r.grammar
 	ctx := r.cstContext()
-	bindingsAtFunc := g.module.ExportedFunction("bindingsAt")
+	bindingsAtFunc := g.export("bindingsAt")
 	if bindingsAtFunc == nil {
 		return nil, fmt.Errorf("bindingsAt function not exported")
 	}
-	getBindingsLengthFunc := g.module.ExportedFunction("getBindingsLength")
+	getBindingsLengthFunc := g.export("getBindingsLength")
 	if getBindingsLengthFunc == nil {
 		return nil, fmt.Errorf("getBindingsLength function not exported")
 	}
@@ -533,11 +564,11 @@ func (r *MatchResult) GetCstRoot() (Node, error) {
 func (r *MatchResult) GetAllBindings() ([]Node, error) {
 	g := r.grammar
 	ctx := r.cstContext()
-	bindingsAtFunc := g.module.ExportedFunction("bindingsAt")
+	bindingsAtFunc := g.export("bindingsAt")
 	if bindingsAtFunc == nil {
 		return nil, fmt.Errorf("bindingsAt function not exported")
 	}
-	getBindingsLengthFunc := g.module.ExportedFunction("getBindingsLength")
+	getBindingsLengthFunc := g.export("getBindingsLength")
 	if getBindingsLengthFunc == nil {
 		return nil, fmt.Errorf("getBindingsLength function not exported")
 	}
