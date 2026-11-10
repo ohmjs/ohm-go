@@ -21,13 +21,13 @@ var GrammarMetada map[string]string = map[string]string{
 {{- if generic_methods}}
 func MakeNodeFromRoot[P, R any](root {{go_rt_pkg}}.Node) {{go_rt_pkg}}.AcceptorFunc[P, R] {
 	kids := root.Children()
-	return (&{{index .GrammarNode.Rule_names 0}}{
+	return (&{{index .GrammarNode.Rule_names 0 | rulename}}{
 {{tmpl_by_type $StartBranch "" "_GoLeafInst"}}	}).Accept
 }
 {{- else}}
 func MakeNodeFromRoot[P, R any](root {{go_rt_pkg}}.Node) {{go_rt_pkg}}.Acceptor[P, R] {
 	kids := root.Children()
-	return &{{index .GrammarNode.Rule_names 0}}{{struct_tp}}{
+	return &{{index .GrammarNode.Rule_names 0 | rulename}}{{struct_tp}}{
 {{tmpl_by_type $StartBranch "" "_GoLeafInst"}}	}
 }
 {{- end}}
@@ -345,7 +345,7 @@ func (node *{{tmpl_by_type . "" "_TypeName"}}{{struct_tp}}) DefaultAccept{{metho
 {{tmpl_by_type . "" "_GoLeafInst"}}		}).Accept{{method_tp}}(n, visitor, payload)
 {{end -}}
 {{- define "CasesRuleNode_ListRuleInst" -}}
-		result, err = (&{{.Name | title}}{{struct_tp}}{
+		result, err = (&{{.Name | rulename}}{{struct_tp}}{
 			Node: n,
 		}).Accept{{method_tp}}(n, visitor, payload)
 {{end -}}
@@ -548,7 +548,7 @@ func (node *{{tmpl_by_type . "" "_TypeName"}}{{struct_tp}}) DefaultAccept{{metho
 {{end -}}
 
 {{- define "CasesRuleNode_OptRuleInst" -}}
-		result, err = (&{{.Name | title}}{{struct_tp}}{
+		result, err = (&{{.Name | rulename}}{{struct_tp}}{
 			Node: n,
 		}).Accept{{method_tp}}(n, visitor, payload)
 {{end -}}
