@@ -1,0 +1,105 @@
+# What StageCraft knows of ohm-go.
+#
+# Every default in StageCraft is general, so this file holds the
+# conventions of this repository: its commands, its spec kinds and its
+# prompts. A field this file leaves out keeps its default, so the file
+# names only what differs.
+#
+# `stagecraft config check -d .` prints every field with its value,
+# where the value came from, and the part that reads it.
+
+name: ohm-go
+
+# The worktree the start makes, beside this main checkout.
+worktree_pattern: ../ohm-go-<name>
+
+# The words StageCraft runs in this repository's dev shell, as
+# `direnv exec <worktree> <words>`. The words are split at spaces, and
+# no shell reads them. Taskfile.yml holds what each task does.
+commands:
+  feature_new: task feature:new -- {name}
+  refresh: task feature:refresh
+  gate: task gate
+  plan_table: task plan-report
+  fixtures: task test
+
+# There is no finish command: how a branch lands is not decided yet.
+# There are no stack commands: this repository runs no compose stack
+# per branch. Docker starts the upstream image for a txtar fixture,
+# and nothing else.
+
+# The file reader opens a file under one of the paths. paths.spec takes
+# one prefix, so it names ohm-cli, where the one spec that generates Go
+# lives. The `.ohm` files in the tree today are sample inputs under
+# examples/, so they are not a kind here. Give the ohm kind its own
+# entry the day ohm-cli holds a grammar of its own.
+paths:
+  spec: ohm-cli
+
+# The spec files, one kind per language. `ruleast.adl` generates the
+# Go of `ohm-cli/ruleast/`, through `ohm-cli/genadl.sh`.
+spec_kinds:
+  - name: adl
+    files: ohm-cli/*.adl
+
+# The four shapes StageCraft reads in the Markdown are the defaults
+# here: `- [ ]`, `[~]` and `[x]` in a plan, `**Status` in a prd,
+# `Decisions at a glance` in a prd, and `**Next**:` in a reply. So
+# there is no conventions block. docs/features/AGENTS.md states them.
+
+# The four document prompts, in the order the workflow writes them.
+# Each names the AGENTS.md section its page follows, and does not copy
+# it: the agent reads the rules itself. The first line names the page
+# the prompt writes. StageCraft fills {number}, {name}, {dir},
+# {brief}, {who}, {pages} and {missing}. The person edits the filled
+# prompt before it runs.
+#
+# There is no mockups prompt: this repository has no user interface.
+prompts:
+  - name: kb
+    what: research the external source; decide nothing
+    needs: [brief]
+    template: |
+      You write the research page of feature {number} {name} under docs/kb/.
+      docs/features/AGENTS.md, "Not here", says what belongs in docs/kb/: research into an external source, such as Ohm.js, and nothing about this repository's own design.
+      Answer first, link every source, and decide nothing.
+      Read AGENTS.md, "Name no external project", and follow it.
+      The question is in the brief, from {who}:
+      {brief}
+      End the reply with the **Next** line that AGENTS.md, "Prompt output", asks for.
+  - name: prd
+    what: the argument; Decisions at a glance; the status paragraph
+    needs: [brief]
+    page: prd.md
+    template: |
+      You write the prd of feature {number} {name}, at {dir}/prd.md.
+      Read docs/features/AGENTS.md, "prd.md", and follow it: Decisions at a glance, numbered sections, the status paragraph, and blockers in section 0.
+      Read AGENTS.md, "Name no external project", and follow it.
+      The brief, from {who}:
+      {brief}
+      Pages that exist: {pages}. Pages that do not: {missing}.
+      End the reply with the **Next** line that AGENTS.md, "Prompt output", asks for.
+  - name: arch
+    what: the map and the numbered sections
+    needs: [prd.md]
+    page: arch.md
+    template: |
+      You write the arch page of feature {number} {name}, at {dir}/arch.md.
+      Read docs/features/AGENTS.md, "arch.md", and follow it: the map first, numbered sections that are never renumbered, and no links to source code.
+      The argument is {dir}/prd.md; cite its sections.
+      Name the module each part sits in: ohm, ohm-cli or examples.
+      Pages that exist: {pages}. Pages that do not: {missing}.
+      End the reply with the **Next** line that AGENTS.md, "Prompt output", asks for.
+  - name: plan
+    what: the phases; one bullet per change in one file
+    needs: [prd.md]
+    page: plan.md
+    template: |
+      You write the plan of feature {number} {name}, at {dir}/plan.md.
+      Read docs/features/AGENTS.md, "plan.md", and follow it: Legend, Before starting, one phase per section group, Done when, Documentation, and Not in any phase.
+      One bullet names one change in one file, with the file first.
+      The argument is {dir}/prd.md; cite its sections.
+      The brief, from {who}:
+      {brief}
+      Pages that exist: {pages}. Pages that do not: {missing}.
+      End the reply with the **Next** line that AGENTS.md, "Prompt output", asks for.

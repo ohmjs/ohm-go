@@ -1,13 +1,26 @@
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
 #
-# The tests and the release steps of this repository: tag a module, print
+# The feature steps, the tests and the release steps of this repository:
+# reserve a feature number, check the whole worktree, tag a module, print
 # the push command, bump the go.mod files that require it. No task pushes.
 # docs/dev.md explains each task and the order of a release.
+#
+# StageCraft names a command; this file holds the words. The names it
+# calls are feature_new, refresh, gate and plan_table, and
+# stagecraft.yaml maps each one to a task here.
 
 version: '3'
 
 vars:
   MODULE: github.com/ohmjs/ohm-go
+  # The three Go modules go.work joins. The gate walks them in order.
+  MODULES: ohm ohm-cli examples
+  # The feature pages. It is paths.features in stagecraft.yaml.
+  FEATURES: docs/features
+  # The worktree a new feature takes, from this main checkout. It is
+  # worktree_pattern in stagecraft.yaml, with <name> for NAME.
+  WORKTREES: '..'
+  PREFIX: ohm-go
 
 tasks:
 
@@ -17,6 +30,125 @@ tasks:
     cmds:
       - go test ./...
       - go run . test txtar --strict tests/*.txtar
+
+  gate:
+    desc: "Check the whole worktree. The last line is gate: green, or gate: red at <step>"
+    silent: true
+    cmds:
+      # The txtar fixtures and the examples generate step both compile a
+      # grammar in a docker image, so start docker before the gate.
+      # Without it the gate goes red at `generate`.
+      - |
+        set -eu
+        step=start
+        trap 'echo "gate: red at $step"' EXIT
+        # examples/ builds only after its go:generate runs: my-grammar.wasm
+        # and arith.wasm are gitignored. arith_visitor/ is tracked, so this
+        # step also catches a visitor that drifted from its grammar: the
+        # clean tree step below then goes red.
+        step=generate
+        go -C examples generate ./...
+        step=build
+        for m in {{.MODULES}}; do go -C "$m" build ./...; done
+        step=vet
+        for m in {{.MODULES}}; do go -C "$m" vet ./...; done
+        # The txtar fixtures read a grammar out of the ohm-repo submodule.
+        # Without it they panic, so the gate names the step and the fix.
+        step=submodule
+        if [ -z "$(ls -A ohm-repo 2>/dev/null)" ]; then
+          echo "ohm-repo is not checked out, and the txtar fixtures read it. Run:" >&2
+          echo "  git submodule update --init ohm-repo" >&2
+          exit 1
+        fi
+        step=test
+        task test
+        # The three StageCraft directories are left out: an agent writes a
+        # reply and a transcript on every turn, and neither is a change to
+        # the code.
+        step="clean tree"
+        if [ -n "$(git status --porcelain -- . ':!.prompts' ':!.prompt-history' ':!.bugreports')" ]; then
+          git status --porcelain -- . ':!.prompts' ':!.prompt-history' ':!.bugreports'
+          exit 1
+        fi
+        trap - EXIT
+        echo "gate: green"
+
+  feature:new:
+    desc: "On main: reserve the next feature number and add the worktree; task feature:new -- <name>"
+    silent: true
+    cmds:
+      # The reservation commit stays local. Push main yourself when you
+      # mean to publish the number.
+      - |
+        set -eu
+        set -- {{.CLI_ARGS}}
+        name=${1:-}
+        no() { echo "feature:new: $*"; exit 1; }
+        echo "$name" | grep -Eqx '[a-z0-9]+(-[a-z0-9]+)*' || no "give a kebab-case name: task feature:new -- <name>"
+        [ "$(git branch --show-current)" = main ] || no "run on main, in its worktree"
+        [ -z "$(git status --porcelain --untracked-files=no)" ] || no "the tree has changes; commit or stash them first"
+        git pull -q --ff-only origin main
+        ! ls -d {{.FEATURES}}/[0-9][0-9][0-9]-"$name" >/dev/null 2>&1 || no "the feature $name exists"
+        ! git rev-parse -q --verify "refs/heads/$name" >/dev/null || no "the branch $name exists"
+        last=$(ls {{.FEATURES}} | sed -n 's/^\([0-9][0-9][0-9]\)-.*/\1/p' | sort | tail -1)
+        last=${last:-000}
+        feature=$(printf %03d $(expr $last + 1))-$name
+        mkdir {{.FEATURES}}/$feature
+        printf '# %s\n\n**Status.** The number is reserved. Nothing is written yet.\n' "$name" > {{.FEATURES}}/$feature/prd.md
+        # The row goes under the last row of the index table.
+        awk -v row="| [$feature]($feature/) | | |" 'NR==FNR { if (/^\| \[?[0-9][0-9][0-9]-/) last=FNR; next } { print } FNR==last { print row }' {{.FEATURES}}/README.md {{.FEATURES}}/README.md > {{.FEATURES}}/README.md.new
+        mv {{.FEATURES}}/README.md.new {{.FEATURES}}/README.md
+        repo-tools md-table-fmt -q {{.FEATURES}}/README.md || repo-tools md-table-fmt -n -q {{.FEATURES}}/README.md
+        git add {{.FEATURES}}/$feature/prd.md {{.FEATURES}}/README.md
+        git commit -q -m "features/$feature: reserve the number"
+      - task: feature:worktree
+        vars:
+          NAME: '{{.CLI_ARGS}}'
+
+  feature:worktree:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        set -eu
+        wt={{.WORKTREES}}/{{.PREFIX}}-{{.NAME}}
+        git worktree add -q -b {{.NAME}} "$wt"
+        echo "feature:new: the number is reserved on main; the worktree $wt is on the branch {{.NAME}}"
+        # .envrc.local is this machine's half of the dev shell. It may
+        # hold a secret, so the copy says so, loudly.
+        if [ -f .envrc.local ]; then
+          cp .envrc.local "$wt/"
+          echo "----------------------------------------------"
+          echo "CAUTION .envrc.local copied into the new worktree"
+          echo "It can hold a key. Read it before you share the worktree."
+          echo "----------------------------------------------"
+        fi
+        echo "Run these two there; they are yours to run:"
+        echo "  cd $wt && direnv allow"
+        echo "  prek install"
+
+  feature:refresh:
+    desc: "In a branch's worktree: merge the local main, then run the gate"
+    silent: true
+    cmds:
+      - |
+        set -eu
+        branch=$(git branch --show-current)
+        no() { echo "feature:refresh: $*"; exit 1; }
+        [ -n "$branch" ] && [ "$branch" != main ] || no "run in a branch's worktree, not on main"
+        [ -z "$(git status --porcelain --untracked-files=no)" ] || no "the tree has changes; commit or stash them first"
+        # The local main, not origin/main: origin is not fetched here,
+        # so a main on the remote that differs never reaches a branch.
+        if ! git merge -q --no-edit main; then
+          git diff --name-only --diff-filter=U
+          no "a conflict in the files above; resolve them, run task gate, git merge --continue, then refresh again"
+        fi
+        task gate
+
+  plan-report:
+    desc: "Rewrite the md-tmpl block of docs/features/README.md with repo-tools plan-report"
+    cmds:
+      - md-tmpl -w {{.FEATURES}}/README.md
 
   tag:list:
     desc: Show the latest tag of ohm and of ohm-cli, and whether each is on origin

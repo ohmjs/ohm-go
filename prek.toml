@@ -1,0 +1,65 @@
+# Configuration file for `prek`, a git hook framework written in Rust.
+# See https://prek.j178.dev for more information.
+#:schema https://www.schemastore.org/prek.json
+#
+# The three local hooks call commands of wxio/repo-tools, which the
+# flake puts on PATH. Install the hooks once per clone and per
+# worktree:
+#
+#   prek install           # writes .git/hooks/pre-commit
+#   prek run               # over what is staged
+#   prek run --all-files
+
+exclude = """(?x)^(
+  .prompts |
+  .prompt-history
+)"""
+
+# A txtar fixture is data, not source. Its members hold the grammar a
+# test parses and the output the test expects, so a trailing space and
+# a missing last newline are both meaningful. The two hooks that
+# rewrite whitespace skip them.
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "trailing-whitespace", exclude = "^ohm-cli/tests/.*\\.txtar$" },
+  { id = "mixed-line-ending" },
+  { id = "check-yaml" },
+  { id = "check-toml" },
+  { id = "end-of-file-fixer", exclude = "^ohm-cli/tests/.*\\.txtar$" },
+  { id = "check-symlinks" },
+  { id = "check-merge-conflict" },
+  { id = "detect-private-key" },
+]
+
+[[repos]]
+repo = "local"
+hooks = [
+  {
+    id = "prompt-history-guard",
+    name = ".prompts/history is committed on its own",
+    description = "Take the .prompts/history transcripts back out of the index when the commit holds anything else, and refuse the commit if that mix is still there; a commit of transcripts alone is left alone.",
+    entry = "repo-tools prompt-history-guard",
+    language = "system",
+    pass_filenames = false,
+    always_run = true
+  },
+  {
+    id = "md-table-fmt",
+    name = "the Markdown tables are aligned",
+    description = "Pad every table cell to the width of its column, so a page reads in the raw file and not only in a viewer. The hook rewrites the file and fails, so stage it and commit again. A cell holding an escaped pipe is refused rather than fixed.",
+    entry = "repo-tools md-table-fmt",
+    language = "system",
+    files = "\\.md$",
+    pass_filenames = true
+  },
+  {
+    id = "plan-report",
+    name = "the plan table of docs/features/README.md is current",
+    description = "Rewrite the md-tmpl block of docs/features/README.md with the output of repo-tools plan-report: one row per feature, with the open, done and total tasks of its plan.md. The hook rewrites the file and fails, so stage it and commit again. Drop this hook until the project has its first plan.md.",
+    entry = "md-tmpl -w docs/features/README.md",
+    language = "system",
+    files = "^docs/features/.*/plan.*\\.md$",
+    pass_filenames = false
+  }
+]
